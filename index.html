@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leave Balance Extractor — French Payslips</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: #f5f4f0; color: #1a1a1a; min-height: 100vh; }
+header { background: #fff; border-bottom: 0.5px solid #e0ddd4; padding: 1rem 2rem; display: flex; align-items: center; gap: 12px; }
+header h1 { font-size: 17px; font-weight: 500; }
+header span { font-size: 13px; color: #999; }
+main { max-width: 1100px; margin: 0 auto; padding: 2rem 1.5rem; }
+#drop-zone { border: 1.5px dashed #c0bdb4; border-radius: 12px; background: #fff; padding: 3rem 2rem; text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s; margin-bottom: 1.5rem; }
+#drop-zone.drag-over { border-color: #5340c0; background: #f0eeff; }
+#drop-zone svg { margin-bottom: 12px; opacity: 0.35; }
+#drop-zone p { font-size: 15px; color: #555; margin-bottom: 6px; }
+#drop-zone small { font-size: 13px; color: #aaa; }
+#file-input { display: none; }
+#progress-wrap { display: none; background: #fff; border-radius: 10px; border: 0.5px solid #e0ddd4; padding: 1rem 1.25rem; margin-bottom: 1.5rem; }
+#progress-label { font-size: 13px; color: #666; margin-bottom: 8px; }
+#progress-bar-bg { background: #eee; border-radius: 99px; height: 6px; overflow: hidden; }
+#progress-bar { background: #5340c0; height: 100%; width: 0; border-radius: 99px; transition: width 0.3s; }
+#error-box { display: none; background: #fff5f5; border: 0.5px solid #f0b0b0; border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; font-size: 13px; color: #900; white-space: pre-line; line-height: 1.7; }
+#summary-cards { display: none; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 1.5rem; }
+.stat-card { background: #fff; border-radius: 8px; border: 0.5px solid #e0ddd4; padding: 0.75rem 1rem; }
+.stat-card .label { font-size: 12px; color: #888; margin-bottom: 4px; }
+.stat-card .value { font-size: 22px; font-weight: 500; }
+#controls { display: none; align-items: center; gap: 10px; margin-bottom: 1rem; flex-wrap: wrap; }
+#search-input { flex: 1; min-width: 200px; padding: 8px 12px; border: 0.5px solid #d0cdc4; border-radius: 8px; font-size: 14px; background: #fff; }
+#filter-type { padding: 8px 12px; border: 0.5px solid #d0cdc4; border-radius: 8px; font-size: 14px; background: #fff; }
+#export-btn { padding: 8px 16px; border: 0.5px solid #d0cdc4; border-radius: 8px; font-size: 14px; background: #fff; cursor: pointer; }
+#export-btn:hover { background: #f5f4f0; }
+#clear-btn { padding: 8px 14px; border: 0.5px solid #f0b0b0; border-radius: 8px; font-size: 14px; background: #fff; cursor: pointer; color: #900; }
+#clear-btn:hover { background: #fff5f5; }
+#row-count { font-size: 13px; color: #999; white-space: nowrap; }
+#table-wrap { display: none; background: #fff; border-radius: 12px; border: 0.5px solid #e0ddd4; overflow: hidden; margin-bottom: 1.5rem; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead tr { background: #f5f4f0; }
+th { padding: 10px 12px; text-align: left; font-weight: 500; font-size: 12px; color: #666; border-bottom: 0.5px solid #e0ddd4; white-space: nowrap; cursor: pointer; user-select: none; }
+th .arr { margin-left: 3px; opacity: 0.35; font-size: 11px; }
+th.sorted .arr { opacity: 1; color: #5340c0; }
+td { padding: 9px 12px; border-bottom: 0.5px solid #f0ede8; vertical-align: middle; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: #faf9f7; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 500; }
+.b-n1 { background: #e8eafe; color: #3c3489; }
+.b-n  { background: #e1f5ee; color: #0f6e56; }
+.b-rtt{ background: #eaf3de; color: #3b6d11; }
+.b-rr { background: #faeeda; color: #854f0b; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.c-zero { color: #ccc; }
+.c-pos  { color: #1d9e75; font-weight: 500; }
+.c-neg  { color: #d85a30; font-weight: 500; }
+#debug-wrap { display: none; background: #fff; border-radius: 12px; border: 0.5px solid #e0ddd4; margin-bottom: 1.5rem; overflow: hidden; }
+#debug-header { padding: 10px 14px; background: #f5f4f0; border-bottom: 0.5px solid #e0ddd4; font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
+#debug-body { padding: 12px 14px; font-size: 11px; font-family: monospace; max-height: 300px; overflow-y: auto; white-space: pre-wrap; color: #555; line-height: 1.5; display: none; }
+#skipped-wrap { display: none; background: #fffbea; border: 0.5px solid #e6d080; border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; font-size: 13px; color: #7a6000; }
+#skipped-wrap summary { cursor: pointer; font-weight: 500; }
+#skipped-list { margin-top: 8px; padding-left: 1rem; line-height: 1.8; }
+#empty-state { text-align: center; padding: 3rem; color: #aaa; font-size: 14px; display: none; }
+footer { text-align: center; padding: 2rem; font-size: 12px; color: #bbb; }
+</style>
+</head>
+<body>
+<header>
+  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+    <rect x="3" y="2" width="14" height="16" rx="2" fill="#5340c0" opacity="0.15"/>
+    <rect x="3" y="2" width="14" height="16" rx="2" stroke="#5340c0" stroke-width="1.2"/>
+    <line x1="6" y1="7" x2="14" y2="7" stroke="#5340c0" stroke-width="1.2"/>
+    <line x1="6" y1="10" x2="14" y2="10" stroke="#5340c0" stroke-width="1.2"/>
+    <line x1="6" y1="13" x2="11" y2="13" stroke="#5340c0" stroke-width="1.2"/>
+  </svg>
+  <h1>Leave Balance Extractor</h1>
+  <span>French payslips (Bulletins de Paie)</span>
+</header>
+
+<main>
+  <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+    <input type="file" id="file-input" accept=".pdf" multiple>
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <path d="M20 8v16M13 15l7-7 7 7" stroke="#333" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M8 28h24" stroke="#333" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <p>Drop PDF payslip files here, or click to select</p>
+    <small>Supports multiple files &amp; multi-page PDFs &nbsp;·&nbsp; Digital (not scanned) PDFs only</small>
+  </div>
+
+  <div id="error-box"></div>
+  <div id="progress-wrap">
+    <div id="progress-label">Loading…</div>
+    <div id="progress-bar-bg"><div id="progress-bar"></div></div>
+  </div>
+  <div id="skipped-wrap"><details><summary id="skipped-title"></summary><ul id="skipped-list"></ul></details></div>
+
+  <div id="summary-cards">
+    <div class="stat-card"><div class="label">Employees</div><div class="value" id="stat-emp">0</div></div>
+    <div class="stat-card"><div class="label">Rows extracted</div><div class="value" id="stat-rows">0</div></div>
+    <div class="stat-card"><div class="label">Total CP N-1 balance</div><div class="value" id="stat-cpn1">0</div></div>
+    <div class="stat-card"><div class="label">Total CP N balance</div><div class="value" id="stat-cpn">0</div></div>
+  </div>
+
+  <div id="controls">
+    <input id="search-input" type="text" placeholder="Search by name or employee ID…" oninput="renderTable()">
+    <select id="filter-type" onchange="renderTable()">
+      <option value="">All leave types</option>
+      <option value="Congés N-1">Congés N-1</option>
+      <option value="Congés N">Congés N</option>
+      <option value="Jours RTT">Jours RTT</option>
+      <option value="Repos R">Repos R</option>
+    </select>
+    <span id="row-count"></span>
+    <button id="export-btn" onclick="exportCSV()">Export CSV</button>
+    <button id="clear-btn" onclick="clearAll()">Clear</button>
+  </div>
+
+  <div id="table-wrap">
+    <table>
+      <thead><tr>
+        <th onclick="sortBy('name',this)">Employee name <span class="arr">↕</span></th>
+        <th onclick="sortBy('mat',this)">ID <span class="arr">↕</span></th>
+        <th onclick="sortBy('period',this)">Period <span class="arr">↕</span></th>
+        <th onclick="sortBy('type',this)">Leave type <span class="arr">↕</span></th>
+        <th class="num" onclick="sortBy('acquis',this)">Accrued <span class="arr">↕</span></th>
+        <th class="num" onclick="sortBy('pris',this)">Taken <span class="arr">↕</span></th>
+        <th class="num" onclick="sortBy('solde',this)">Balance <span class="arr">↕</span></th>
+      </tr></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+  <div id="empty-state">No results match your search.</div>
+
+  <div id="debug-wrap">
+    <div id="debug-header" onclick="toggleDebug()">
+      <span>Debug info</span>
+      <span style="font-size:11px;color:#999">Click to expand — useful if data is missing</span>
+    </div>
+    <div id="debug-body"></div>
+  </div>
+</main>
+<footer>All processing happens in your browser — no data is uploaded anywhere.</footer>
+
+<script>
+// ── Setup PDF.js ──────────────────────────────────────────────────────────
+// We try the CDN worker first. If it fails (file:// protocol, network block),
+// pdf.js automatically falls back to running in the main thread.
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let allRows = [], debugLog = [], skippedPages = [];
+let sortCol = 'mat', sortDir = 1;
+
+// ── Drag & drop ───────────────────────────────────────────────────────────
+const dz = document.getElementById('drop-zone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag-over'); handleFiles(e.dataTransfer.files); });
+document.getElementById('file-input').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+
+async function handleFiles(files) {
+  const pdfs = Array.from(files).filter(f => f.name.toLowerCase().endsWith('.pdf'));
+  if (!pdfs.length) { showError('No PDF files found. Please select .pdf files.'); return; }
+  hideError();
+  debugLog = []; skippedPages = [];
+  document.getElementById('progress-wrap').style.display = 'block';
+  setProgress(0, 'Loading…');
+
+  const newRows = [];
+  for (let i = 0; i < pdfs.length; i++) {
+    setProgress(Math.round((i / pdfs.length) * 90), `Processing ${i+1}/${pdfs.length}: ${pdfs[i].name}`);
+    try {
+      const buf = await pdfs[i].arrayBuffer();
+      const result = await extractFromPDF(buf, pdfs[i].name);
+      newRows.push(...result.rows);
+      debugLog.push(...result.logs);
+    } catch(e) {
+      const msg = `FAILED ${pdfs[i].name}: ${e.message}`;
+      skippedPages.push(msg); debugLog.push(msg);
+    }
+  }
+
+  setProgress(100, 'Done');
+  setTimeout(() => document.getElementById('progress-wrap').style.display = 'none', 500);
+
+  // Merge + deduplicate across loads
+  allRows.push(...newRows);
+  const seen = new Set();
+  allRows = allRows.filter(r => {
+    const k = `${r.mat}|${r.type}|${r.period}`;
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+
+  document.getElementById('debug-body').textContent = debugLog.join('\n');
+  showSkipped();
+  showResults();
+}
+
+function setProgress(pct, label) {
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('progress-label').textContent = label;
+}
+
+// ── EXTRACTION ENGINE ─────────────────────────────────────────────────────
+async function extractFromPDF(buf, filename) {
+  const logs = [], rows = [];
+  const seenKey = new Set();
+
+  const pdf = await pdfjsLib.getDocument({
+    data: buf,
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    useSystemFonts: true
+  }).promise;
+
+  logs.push(`[${filename}] ${pdf.numPages} page(s)`);
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent({ normalizeWhitespace: true });
+
+    const items = content.items
+      .filter(i => i.str && i.str.trim())
+      .map(i => ({ str: i.str.trim(), x: Math.round(i.transform[4]), y: Math.round(i.transform[5]) }));
+
+    const lineText = items.map(i => i.str).join('\n');
+    logs.push(`\n--- p.${p} (${items.length} items) ---`);
+    logs.push(`First items: ${items.slice(0,8).map(i=>i.str).join(' | ')}`);
+
+    // Must contain 'Acquis' to have leave data
+    if (!lineText.includes('Acquis')) { logs.push('skip: no Acquis'); continue; }
+
+    // ── Matricule ──
+    let mat = null;
+    // Pattern 1: header line "473645##BULLETIN##02-2026##0045##..."
+    const hdrM = lineText.match(/##BULLETIN##[^#]+##(\d{4,6})##/);
+    if (hdrM) mat = hdrM[1];
+    // Pattern 2: "Matricule\n0045" or "Matricule : 0045"
+    if (!mat) {
+      const m = lineText.match(/Matricule\s*[:\n]\s*(\d{4,6})/);
+      if (m) mat = m[1];
+    }
+    // Pattern 3: find standalone 4-6 digit number near "Matricule" keyword
+    if (!mat) {
+      const matIdx = lineText.indexOf('Matricule');
+      if (matIdx >= 0) {
+        const nearby = lineText.slice(matIdx, matIdx + 80);
+        const dm = nearby.match(/(\d{4,6})/);
+        if (dm) mat = dm[1];
+      }
+    }
+    if (!mat) { logs.push('skip: no mat'); skippedPages.push(`${filename} p.${p}: no Matricule`); continue; }
+
+    // ── Period ──
+    const perM = lineText.match(/[Pp][eé]riode\s*[:\s]*([A-Za-zéèêûùà]+\s+\d{4})/);
+    const period = perM ? perM[1] : '';
+
+    // Deduplicate continuation pages
+    const pKey = `${mat}|${period}`;
+    if (seenKey.has(pKey)) { logs.push(`skip: continuation (${pKey})`); continue; }
+    seenKey.add(pKey);
+
+    // ── Name ──
+    let name = 'Unknown';
+    const nameM = lineText.match(/(Monsieur|Madame)\s+([A-ZÁÀÂÄÉÈÊËÎÏÔÙÛÜ][^\n]{2,50})/);
+    if (nameM) name = nameM[2].trim().split(/\d/)[0].trim().replace(/\s{2,}/g,' ');
+
+    // ── Column headers ──
+    const hasN1  = /Cong[eé]s\s*N-1|CP\s*N-1/.test(lineText);
+    const hasRTT = /Jours\s*RTT/.test(lineText);
+    const hasRR  = /Repos\s*R/.test(lineText);
+    const colTypes = buildColTypes(hasN1, hasRTT, hasRR);
+    logs.push(`mat=${mat} name="${name}" period="${period}" cols=[${colTypes}]`);
+
+    // ── Strategy 1: Positional extraction ──
+    const acqItem = items.find(i => i.str === 'Acquis');
+    if (acqItem) {
+      const ay = acqItem.y;
+      const NUM = /^-?\d{1,4}([.,]\d{1,2})?$/;
+      const nearby = items.filter(i => {
+        const dy = ay - i.y;
+        return dy >= -8 && dy <= 110 && NUM.test(i.str.replace(',','.'));
+      });
+      logs.push(`Positional: Acquis@y=${ay}, ${nearby.length} nums: ${nearby.map(i=>`[y=${i.y},x=${i.x},v=${i.str}]`).join(' ')}`);
+
+      if (nearby.length >= colTypes.length) {
+        // Group by Y row
+        const rowMap = new Map();
+        for (const it of nearby) {
+          const yk = Math.round(it.y / 4) * 4;
+          if (!rowMap.has(yk)) rowMap.set(yk, []);
+          rowMap.get(yk).push({ x: it.x, val: parseFloat(it.str.replace(',','.')) });
+        }
+        const rrows = [...rowMap.entries()]
+          .sort((a,b) => b[0]-a[0])
+          .map(([y,its]) => ({ y, items: its.sort((a,b)=>a.x-b.x) }));
+
+        const ri = rrows.findIndex(r => ay - r.y >= -8);
+        if (ri >= 0) {
+          const AR = rrows[ri], PR = rrows[ri+1]||{items:[]}, SR = rrows[ri+2]||{items:[]};
+          logs.push(`Rows: A=[${AR.items.map(i=>i.val)}] P=[${PR.items.map(i=>i.val)}] S=[${SR.items.map(i=>i.val)}]`);
+          const nc = Math.min(AR.items.length, colTypes.length);
+          for (let c = 0; c < nc; c++) {
+            rows.push({ name, mat, period, type: colTypes[c],
+              acquis: AR.items[c]?.val ?? '-',
+              pris:   PR.items[c]?.val ?? '-',
+              solde:  SR.items[c]?.val ?? '-'
+            });
+          }
+          logs.push(`→ positional OK: ${nc} col(s)`);
+          continue;
+        }
+      }
+    }
+
+    // ── Strategy 2: Sequential fallback ──
+    logs.push('→ trying sequential fallback');
+    const lines = lineText.split('\n').map(l => l.trim()).filter(Boolean);
+    const NUM2 = /^-?\d{1,4}([.,]\d{1,2})?$/;
+
+    // Find last "Acquis" in text stream and grab nums after it
+    let lastAcq = -1;
+    for (let i = lines.length-1; i >= 0; i--) {
+      if (lines[i] === 'Acquis') { lastAcq = i; break; }
+    }
+
+    // Also try: find numbers that come AFTER "Solde" keyword (they represent solde row values)
+    // and work backwards to reconstruct Acquis/Pris/Solde
+    if (lastAcq < 0) {
+      // Try looser match
+      for (let i = lines.length-1; i >= 0; i--) {
+        if (lines[i].includes('Acquis')) { lastAcq = i; break; }
+      }
+    }
+
+    if (lastAcq >= 0) {
+      const nums = [];
+      for (let i = lastAcq+1; i < lines.length && nums.length < colTypes.length*3; i++) {
+        const v = lines[i].replace(',','.');
+        if (NUM2.test(v)) nums.push(parseFloat(v));
+      }
+      logs.push(`Sequential nums [${nums.join(', ')}]`);
+      if (nums.length >= colTypes.length) {
+        for (let c = 0; c < colTypes.length; c++) {
+          rows.push({ name, mat, period, type: colTypes[c],
+            acquis: nums[c*3]   ?? '-',
+            pris:   nums[c*3+1] ?? '-',
+            solde:  nums[c*3+2] ?? '-'
+          });
+        }
+        logs.push(`→ sequential OK: ${colTypes.length} col(s)`);
+        continue;
+      }
+    }
+
+    logs.push(`→ FAILED to extract leave data for ${mat}`);
+    skippedPages.push(`${filename} p.${p} (${mat}): could not extract numbers`);
+  }
+
+  return { rows, logs };
+}
+
+function buildColTypes(hasN1, hasRTT, hasRR) {
+  const t = [];
+  if (hasN1) t.push('Congés N-1');
+  t.push('Congés N');
+  if (hasRTT) t.push('Jours RTT');
+  if (hasRR)  t.push('Repos R');
+  return t;
+}
+
+// ── UI ────────────────────────────────────────────────────────────────────
+function showResults() {
+  if (!allRows.length) {
+    showError('No leave data could be extracted.\n\nPossible causes:\n• The PDF might be a scanned image — this tool only works with digital text PDFs\n• The payslip format is different from expected\n\nExpand the debug panel below to see what was read from your PDF.');
+    document.getElementById('debug-wrap').style.display = 'block';
+    return;
+  }
+  const uniq = new Set(allRows.map(r=>r.mat)).size;
+  document.getElementById('stat-emp').textContent = uniq;
+  document.getElementById('stat-rows').textContent = allRows.length;
+  const sum = (t,f) => allRows.filter(r=>r.type===t).reduce((s,r)=>s+(parseFloat(r[f])||0),0);
+  document.getElementById('stat-cpn1').textContent = sum('Congés N-1','solde').toFixed(2);
+  document.getElementById('stat-cpn').textContent  = sum('Congés N','solde').toFixed(2);
+  document.getElementById('summary-cards').style.display = 'grid';
+  document.getElementById('controls').style.display = 'flex';
+  document.getElementById('debug-wrap').style.display = 'block';
+  renderTable();
+}
+
+function renderTable() {
+  const q  = document.getElementById('search-input').value.toLowerCase();
+  const tf = document.getElementById('filter-type').value;
+  let rows = allRows.filter(r => {
+    const mq = !q || r.name.toLowerCase().includes(q) || r.mat.includes(q) || (r.period||'').toLowerCase().includes(q);
+    return mq && (!tf || r.type === tf);
+  });
+  rows.sort((a,b) => {
+    let va=a[sortCol], vb=b[sortCol];
+    if (['acquis','pris','solde'].includes(sortCol)) { va=parseFloat(va)||-9999; vb=parseFloat(vb)||-9999; }
+    return va<vb?-sortDir:va>vb?sortDir:0;
+  });
+  document.getElementById('row-count').textContent = `${rows.length} row${rows.length!==1?'s':''}`;
+  const tbody = document.getElementById('table-body');
+  if (!rows.length) {
+    tbody.innerHTML='';
+    document.getElementById('empty-state').style.display='block';
+    document.getElementById('table-wrap').style.display='none';
+    return;
+  }
+  document.getElementById('empty-state').style.display='none';
+  document.getElementById('table-wrap').style.display='block';
+  tbody.innerHTML = rows.map(r=>`<tr>
+    <td>${e(r.name)}</td><td>${e(r.mat)}</td>
+    <td style="color:#999;font-size:12px">${e(r.period||'—')}</td>
+    <td>${bdg(r.type)}</td>
+    <td class="num">${fn(r.acquis)}</td>
+    <td class="num">${fn(r.pris)}</td>
+    <td class="num">${fs(r.solde)}</td>
+  </tr>`).join('');
+}
+
+function bdg(t) {
+  const c=t.includes('N-1')?'b-n1':t.includes('RTT')?'b-rtt':t.includes('Repos')?'b-rr':'b-n';
+  return `<span class="badge ${c}">${e(t)}</span>`;
+}
+function fn(v) { return (!v||v==='-')?'<span class="c-zero">—</span>':v; }
+function fs(v) {
+  if (!v||v==='-') return '<span class="c-zero">—</span>';
+  const n=parseFloat(v);
+  if (isNaN(n)||n===0) return '<span class="c-zero">0</span>';
+  return `<span class="${n>0?'c-pos':'c-neg'}">${v}</span>`;
+}
+function sortBy(col,th) {
+  if (sortCol===col) sortDir*=-1; else { sortCol=col; sortDir=1; }
+  document.querySelectorAll('th').forEach(t=>{t.classList.remove('sorted');t.querySelector('.arr').textContent='↕';});
+  th.classList.add('sorted'); th.querySelector('.arr').textContent=sortDir===1?'↑':'↓';
+  renderTable();
+}
+function exportCSV() {
+  const q=document.getElementById('search-input').value.toLowerCase();
+  const tf=document.getElementById('filter-type').value;
+  const rows=allRows.filter(r=>(!q||r.name.toLowerCase().includes(q)||r.mat.includes(q))&&(!tf||r.type===tf));
+  const hdr=['Employee Name','Matricule','Period','Leave Type','Accrued','Taken','Balance'];
+  const csv=[hdr,...rows.map(r=>[r.name,r.mat,r.period,r.type,r.acquis,r.pris,r.solde])]
+    .map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'})),download:'leave_balances.csv'});
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function clearAll() {
+  allRows=[];debugLog=[];skippedPages=[];
+  ['summary-cards','controls','table-wrap','skipped-wrap','error-box','debug-wrap'].forEach(id=>{
+    const el=document.getElementById(id);if(el)el.style.display='none';
+  });
+  document.getElementById('empty-state').style.display='none';
+  document.getElementById('table-body').innerHTML='';
+}
+function showError(m){const b=document.getElementById('error-box');b.textContent=m;b.style.display='block';}
+function hideError(){document.getElementById('error-box').style.display='none';}
+function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function toggleDebug(){const b=document.getElementById('debug-body');b.style.display=b.style.display==='none'?'block':'none';}
+function showSkipped(){
+  const real=skippedPages.filter(s=>!s.includes('continuation'));
+  if(!real.length){document.getElementById('skipped-wrap').style.display='none';return;}
+  document.getElementById('skipped-wrap').style.display='block';
+  document.getElementById('skipped-title').textContent=`${real.length} page(s) skipped — click to expand`;
+  document.getElementById('skipped-list').innerHTML=real.map(s=>`<li>${e(s)}</li>`).join('');
+}
+</script>
+</body>
+</html>
